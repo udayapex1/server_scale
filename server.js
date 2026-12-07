@@ -41,10 +41,16 @@ fastify.get('/metrics', async (request, reply) => {
   return `requests_total ${requestsTotal}\n`;
 });
 
+const DRAIN_DELAY_MS = Number(process.env.DRAIN_DELAY_MS) || 2500;
+
 const shutdown = async (signal) => {
-  if (!isReady) return; // Prevent double-trigger
+  if (!isReady) return;
   isReady = false;
-  fastify.log.info(`Received ${signal}, draining in-flight requests...`);
+  fastify.log.info(`Received ${signal}, marking /ready=503 and waiting ${DRAIN_DELAY_MS}ms for HAProxy to drain...`);
+
+  // Wait longer than HAProxy's (inter 1s * fall 2) so HAProxy removes this node before we close the socket
+  await new Promise((resolve) => setTimeout(resolve, DRAIN_DELAY_MS));
+
   try {
     await fastify.close();
     process.exit(0);
